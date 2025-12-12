@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+<title>Do Not Panic — Robust</title>
+<style>
+  :root{--bg:#000;--accent:#ff2b2b;--green:#0f0}
+  html,body{height:100%;margin:0;background:#000;color:#fff;font-family:Inter,system-ui,monospace}
+  .wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;overflow:hidden}
+  .overlay{position:absolute;inset:0;background:linear-gradient(180deg, rgba(0,0,0,.85), rgba(0,0,0,.9));display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px;text-align:center}
+  h1{font-size:2rem;letter-spacing:1px;margin:0 0 10px;color:var(--accent)}
+  p{margin:0 0 20px;opacity:.95}
+  .btn{background:transparent;border:2px solid #fff;padding:12px 22px;border-radius:10px;color:#fff;font-weight:700;cursor:pointer;font-size:1rem}
+  .statusbox{position:absolute;top:8vh;left:10vw;right:10vw;text-align:center;pointer-events:none}
+  .status{font-family:monospace;color:#fff;font-size:16px;opacity:.9;margin:6px 0}
+  .scare{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .12s;background:#000;pointer-events:none}
+  .scare.show{opacity:1}
+  .glitch{position:absolute;bottom:10vh;left:50%;transform:translateX(-50%);font-family:monospace;font-size:clamp(18px,3vw,28px);letter-spacing:2px;color:#fff;mix-blend-mode:screen;opacity:0;transition:opacity .12s}
+  .reveal{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;background:linear-gradient(180deg, rgba(0,0,0,.95), rgba(0,0,0,.98));color:#fff;padding:20px;text-align:center;gap:12px;opacity:0;pointer-events:none;transition:opacity .4s}
+  .reveal.show{opacity:1;pointer-events:auto}
+  .reveal h2{color:var(--green);margin:0;font-size:1.6rem}
+  .small{opacity:.85;font-size:0.95rem}
+  @media (max-width:420px){ h1{font-size:1.4rem;} .btn{padding:10px 16px} }
+</style>
+</head>
+<body>
+<div class="wrap" id="wrap">
+  <div class="overlay" id="overlay" role="button" aria-label="Tap to continue">
+    <h1>SYSTEM NOTICE</h1>
+    <p>Tap the screen to continue — this page requires interaction.</p>
+    <button class="btn" id="startBtn" type="button">Tap to continue</button>
+    <p style="font-size:12px;margin-top:12px;opacity:.7">This is a harmless prank — use responsibly.</p>
+  </div>
+
+  <div class="statusbox">
+    <div id="st1" class="status">Status: idle</div>
+    <div id="st2" class="status">Audio: unknown</div>
+    <div id="st3" class="status">Sequence: waiting</div>
+  </div>
+
+  <div class="scare" id="scare" aria-hidden="true">
+    <!-- Replace src with any scary image if you want -->
+    <img id="scareImage" src="https://i.imgur.com/dYfZ5ZQ.png" alt="scare" style="width:88vw;max-width:720px;">
+  </div>
+
+  <div class="glitch" id="glitch" aria-hidden="true"></div>
+
+  <div class="reveal" id="reveal" aria-hidden="true">
+    <h2>PRANK BY ANKIT BANA 👿</h2>
+    <p class="small">Relax — nothing was hacked.</p>
+    <div style="display:flex;gap:8px;margin-top:8px">
+      <button class="btn" id="again">Play again</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ======= CONFIG ======= */
+const AUDIO_LENGTH = 6; // seconds. set to 9 for 9s
+const JUMP_DELAY = 4000;
+
+/* ======= ELEMENTS ======= */
+const startBtn = document.getElementById('startBtn');
+const overlay = document.getElementById('overlay');
+const st1 = document.getElementById('st1');
+const st2 = document.getElementById('st2');
+const st3 = document.getElementById('st3');
+const scare = document.getElementById('scare');
+const glitch = document.getElementById('glitch');
+const reveal = document.getElementById('reveal');
+const again = document.getElementById('again');
+
+let audioCtx = null;
+let unlocked = false;
+let started = false;
+
+/* tiny silent WAV (1 sec) base64 data URI to unlock audio on mobile */
+const SILENT_WAV_DATAURI = "data:audio/wav;base64,UklGRjQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=";
+
+/* logger -> on-screen status */
+function setStatus(line, text){
+  if(line === 1) st1.textContent = 'Status: ' + text;
+  if(line === 2) st2.textContent = 'Audio: ' + text;
+  if(line === 3) st3.textContent = 'Sequence: ' + text;
+}
+
+/* glitch text visual */
+function doGlitchText(text, ttl = 1200){
+  glitch.textContent = text;
+  glitch.style.opacity = '1';
+  let t0 = Date.now();
+  let id = setInterval(()=> {
+    if(Date.now()-t0 > ttl){ clearInterval(id); glitch.style.opacity = '0'; glitch.style.transform='none'; return; }
+    glitch.style.transform = `translate(${(Math.random()-0.5)*6}px,0) skew(${(Math.random()-0.5)*4}deg)`;
+  }, 60);
+}
+
+/* create or resume audio context */
+function ensureAudioContext(){
+  if(!audioCtx){
+    try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); }
+    catch(e){ audioCtx = null; }
+  }
+  return audioCtx;
+}
+
+/* Attempt to unlock audio using a tiny silent <audio> element (very compatible) */
+async function unlockAudioWithElement(){
+  try {
+    const a = new Audio(SILENT_WAV_DATAURI);
+    a.loop = false;
+    // try play
+    await a.play();
+    a.pause();
+    a.currentTime = 0;
+    setStatus(2, 'unlocked via <audio>');
+    unlocked = true;
+    return true;
+  } catch (err) {
+    // not unlocked via audio element
+    return false;
+  }
+}
+
+/* WebAudio unlock by resuming AudioContext */
+async function unlockAudioContext(){
+  ensureAudioContext();
+  if(!audioCtx) {
+    setStatus(2, 'not supported');
+    return false;
+  }
+  try {
+    if (audioCtx.state === 'suspended') {
+      await audioCtx.resume();
+    }
+    setStatus(2, 'unlocked via AudioContext');
+    unlocked = true;
+    return true;
+  } catch(err) {
+    return false;
+  }
+}
+
+/* Combined unlock attempt */
+async function unlockAudio(){
+  setStatus(2, 'attempting unlock...');
+  // first try audio element trick (works well on many mobile)
+  const elOk = await unlockAudioWithElement().catch(()=>false);
+  if(elOk) {
+    // still resume audioCtx to be safe
+    try { ensureAudioContext(); if(audioCtx && audioCtx.state === 'suspended') audioCtx.resume(); } catch(e){}
+    return true;
+  }
+  // fallback try resume audio context
+  const ctxOk = await unlockAudioContext().catch(()=>false);
+  if(ctxOk) return true;
+
+  // last fallback: call resume on audio context and ignore errors
+  try { ensureAudioContext(); audioCtx && audioCtx.resume && audioCtx.resume(); } catch(e){}
+  // still report unknown
+  setStatus(2, 'unlock failed');
+  return false;
+}
+
+/* long scream using oscillator + noise + distortion */
+function playLongScream(lengthSec = AUDIO_LENGTH){
+  if(!ensureAudioContext()) { setStatus(2, 'no AudioContext'); return; }
+  try {
+    const now = audioCtx.currentTime;
+
+    // main oscillator
+    const osc = audioCtx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(180, now);
+    // gentle rise in pitch
+    osc.frequency.linearRampToValueAtTime(260, now + Math.min(4, lengthSec * 0.8));
+
+    // noise buffer
+    const bufferSize = Math.floor(audioCtx.sampleRate * lengthSec);
+    const noiseBuf = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+    const ch = noiseBuf.getChannelData(0);
+    for(let i=0;i<bufferSize;i++) ch[i] = Math.random()*2 - 1;
+    const noise = audioCtx.createBufferSource();
+    noise.buffer = noiseBuf;
+
+    // distortion
+    const dist = audioCtx.createWaveShaper();
+    const curveLen = 16384;
+    const curve = new Float32Array(curveLen);
+    for (let i=0;i<curveLen;i++){
+      const x = i/(curveLen-1)*2 -1;
+      curve[i] = Math.tanh(x * 4);
+    }
+    dist.curve = curve;
+
+    // filtering to add rumble/character
+    const filter = audioCtx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(900, now);
+    filter.Q.setValueAtTime(0.6, now);
+
+    // master gain
+    const gain = audioCtx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.85, now + 0.25);
+    gain.gain.linearRampToValueAtTime(0.001, now + lengthSec);
+
+    // connect
+    osc.connect(dist);
+    noise.connect(dist);
+    dist.connect(filter);
+    filter.connect(gain);
+    gain.connect(audioCtx.destination);
+
+    // start/stop
+    osc.start(now);
+    noise.start(now);
+    osc.stop(now + lengthSec + 0.1);
+    noise.stop(now + lengthSec + 0.1);
+
+    // cleanup after
+    setTimeout(()=>{
+      try{ osc.disconnect(); }catch(e){}
+      try{ noise.disconnect(); }catch(e){}
+      try{ dist.disconnect(); }catch(e){}
+      try{ filter.disconnect(); }catch(e){}
+      try{ gain.disconnect(); }catch(e){}
+    }, (lengthSec + 0.5)*1000);
+
+    setStatus(2, 'playing');
+  } catch(err) {
+    console.warn('playLongScream error', err);
+    setStatus(2, 'play error');
+  }
+}
+
+/* show statuses and run sequence */
+function runSequence(){
+  if(started) return;
+  started = true;
+  setStatus(1, 'starting sequence');
+  overlay.style.opacity = '0';
+  setTimeout(()=> overlay.style.display = 'none', 300);
+
+  setTimeout(()=> setStatus(3, 'Initializing...'), 500);
+  setTimeout(()=> setStatus(3, 'Analyzing sensors...'), 1200);
+  setTimeout(()=> setStatus(3, 'Anomaly detected'), 2000);
+
+  setTimeout(()=> doGlitchText('3'), 2000);
+  setTimeout(()=> doGlitchText('2'), 2200);
+  setTimeout(()=> doGlitchText('1'), 2400);
+
+  setTimeout(async ()=>{
+    scare.classList.add('show');
+    try { if(navigator.vibrate) navigator.vibrate([200,70,200]); } catch(e){}
+    // ensure audio unlocked/resumed
+    await unlockAudio().catch(()=>{});
+    // finally play the long scream
+    playLongScream(AUDIO_LENGTH);
+    doGlitchText('ERROR', 1600);
+
+    setTimeout(()=>{
+      scare.classList.remove('show');
+      reveal.classList.add('show');
+      setStatus(3, 'done');
+    }, AUDIO_LENGTH*1000 + 300);
+  }, JUMP_DELAY);
+}
+
+/* single pointer handler (works for touch + mouse) */
+function onFirstPointer(e){
+  // prevent multiple triggers
+  if(started) return;
+  e.preventDefault && e.preventDefault();
+  // remove listener immediately
+  window.removeEventListener('pointerdown', onFirstPointer, {passive:false});
+  // try to unlock audio ASAP (gives user gesture)
+  unlockAudio().catch(()=>{});
+  // small delay to ensure browser processed the gesture; then run
+  setTimeout(()=> runSequence(), 50);
+}
+
+/* attach pointerdown once (best cross-browser) */
+window.addEventListener('pointerdown', onFirstPointer, {passive:false});
+
+/* also attach to the start button just to be safe (same handler) */
+startBtn.addEventListener('click', (e)=>{ onFirstPointer(e); });
+
+/* Play again button */
+again.addEventListener('click', ()=> location.reload());
+
+/* safety logs */
+window.addEventListener('error', (ev)=> console.warn('global error', ev.error || ev.message));
+window.addEventListener('unhandledrejection', (ev)=> console.warn('unhandled rejection', ev.reason));
+</script>
+</body>
+</html>
